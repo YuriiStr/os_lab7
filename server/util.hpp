@@ -14,7 +14,7 @@
 #include <vector>
 
 bool to_wide(const std::string& s, std::wstring& out);
-std::string to_utf8(const wchar_t* w, int len = -1);
+std::string to_utf8(const wchar_t* w);
 std::string win_error_text(int code);
 
 std::vector<std::string> split(const std::string& s, char sep);
@@ -28,6 +28,11 @@ public:
     static void close();
     static void write(const std::string& role, const std::string& client,
                       const std::string& ref, const std::string& op, const std::string& result);
+    // server-level event, no client/ref
+    static void write_srv(const std::string& op, const std::string& result)
+    {
+        write("server", "-", "-", op, result);
+    }
 };
 
 #endif // UTIL_HPP

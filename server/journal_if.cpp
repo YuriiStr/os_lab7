@@ -2,14 +2,17 @@
 
 #include <chrono>
 
-int CJournalIF::start(const std::wstring& cmdline) {
+int CJournalIF::start(const std::wstring& cmdline)
+{
     SECURITY_ATTRIBUTES sa{};
     sa.nLength = sizeof(sa);
     sa.bInheritHandle = TRUE;
     HANDLE child_in = nullptr, parent_out = nullptr;
     HANDLE parent_in = nullptr, child_out = nullptr;
 
-    if (!CreatePipe(&child_in, &parent_out, &sa, 0)) return GetLastError();
+    if (!CreatePipe(&child_in, &parent_out, &sa, 0)) {
+        return GetLastError();
+    }
     if (!CreatePipe(&parent_in, &child_out, &sa, 0)) {
         int e = GetLastError();
         CloseHandle(child_in);
@@ -22,8 +25,9 @@ int CJournalIF::start(const std::wstring& cmdline) {
     // child's stderr -> our stderr (needs an inheritable copy)
     HANDLE err = nullptr;
     HANDLE my_err = GetStdHandle(STD_ERROR_HANDLE);
-    if (my_err && my_err != INVALID_HANDLE_VALUE)
+    if (my_err && my_err != INVALID_HANDLE_VALUE) {
         DuplicateHandle(GetCurrentProcess(), my_err, GetCurrentProcess(), &err, 0, TRUE, DUPLICATE_SAME_ACCESS);
+    }
 
     STARTUPINFOW si{};
     si.cb = sizeof(si);
@@ -41,7 +45,9 @@ int CJournalIF::start(const std::wstring& cmdline) {
 
     CloseHandle(child_in);
     CloseHandle(child_out);
-    if (err) CloseHandle(err);
+    if (err) {
+        CloseHandle(err);
+    }
     if (!ok) {
         CloseHandle(parent_in);
         CloseHandle(parent_out);
@@ -53,12 +59,12 @@ int CJournalIF::start(const std::wstring& cmdline) {
     pid_ = pi.dwProcessId;
     wr_ = parent_out;
     rd_ = parent_in;
-    dead_ = false;
     reader_th_ = std::thread(&CJournalIF::reader_, this);
     return 0;
 }
 
-void CJournalIF::reader_() {
+void CJournalIF::reader_()
+{
     char buf[512];
     std::string acc;
     std::string why = "EOF";
@@ -66,16 +72,22 @@ void CJournalIF::reader_() {
         DWORD got = 0;
         if (!ReadFile(rd_, buf, sizeof(buf), &got, nullptr)) {
             DWORD e = GetLastError();
-            if (e != ERROR_BROKEN_PIPE) why = win_error_text(e);
+            if (e != ERROR_BROKEN_PIPE) {
+                why = win_error_text(e);
+            }
             break;
         }
-        if (got == 0) break;
+        if (got == 0) {
+            break;
+        }
         acc.append(buf, got);
         size_t p;
         while ((p = acc.find('\n')) != std::string::npos) {
             std::string line = acc.substr(0, p);
             acc.erase(0, p + 1);
-            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (!line.empty() && line.back() == '\r') {
+                line.pop_back();
+            }
             std::lock_guard<std::mutex> lk(q_mx_);
             q_.push_back(line);
             q_cv_.notify_all();
@@ -93,29 +105,30 @@ void CJournalIF::reader_() {
     CLog::write("journal_if", "-", "pid " + std::to_string(pid_), "READ", "journal channel closed: " + why);
 }
 
-bool CJournalIF::write_line_(const std::string& line) {
+bool CJournalIF::write_line_(const std::string& line)
+{
     const char* p = line.data();
     size_t left = line.size();
     while (left > 0) {
         DWORD sent = 0;
-        if (!WriteFile(wr_, p, (DWORD)left, &sent, nullptr)) return false;
+        if (!WriteFile(wr_, p, (DWORD)left, &sent, nullptr)) {
+            return false;
+        }
         p += sent;
         left -= sent;
     }
     return true;
 }
 
-bool CJournalIF::alive() {
-    std::lock_guard<std::mutex> lk(q_mx_);
-    return proc_ && !dead_;
-}
 
-CJournalIF::Reply CJournalIF::call_(const std::string& kind, const std::string& rest) {
+CJournalIF::Reply CJournalIF::call_(const std::string& kind, const std::string& rest)
+{
     std::lock_guard<std::mutex> cl(call_mx_);
     {
         std::lock_guard<std::mutex> lk(q_mx_);
-        if (!proc_ || dead_) return {Status::Fail, "journal down"};
-        q_.clear();  // stale replies (after earlier timeout)
+        if (!proc_ || dead_) {
+            return {J_FAIL, "journal down"};
+        }
     }
 
     std::string seq = std::to_string(++seq_);
@@ -123,7 +136,7 @@ CJournalIF::Reply CJournalIF::call_(const std::string& kind, const std::string& 
         std::string why = "write failed: " + win_error_text(GetLastError());
         std::lock_guard<std::mutex> lk(q_mx_);
         dead_ = true;
-        return {Status::Fail, why};
+        return {J_FAIL, why};
     }
 
     std::unique_lock<std::mutex> lk(q_mx_);
@@ -135,44 +148,56 @@ CJournalIF::Reply CJournalIF::call_(const std::string& kind, const std::string& 
             auto f = split(line, ';');
             if (f.size() >= 2 && f[1] == seq) {
                 std::string info = f.size() >= 3 ? f[2] : "";
-                if (f[0] == "ACK") return {Status::Ack, info};
-                if (f[0] == "NAK") return {Status::Nak, info.empty() ? "NAK" : info};
+                if (f[0] == "ACK") {
+                    return {J_ACK, info};
+                }
+                if (f[0] == "NAK") {
+                    return {J_NAK, info.empty() ? "NAK" : info};
+                }
             }
             CLog::write("journal_if", "-", seq, "READ", "unexpected reply ignored: " + line);
         }
-        if (dead_) return {Status::Fail, "journal closed"};
+        if (dead_) {
+            return {J_FAIL, "journal closed"};
+        }
         if (q_cv_.wait_until(lk, until) == std::cv_status::timeout && q_.empty()) {
             // result unknown -> stop all dependent changes
             dead_ = true;
-            return {Status::Fail, "timeout"};
+            return {J_FAIL, "timeout"};
         }
     }
 }
 
 CJournalIF::Reply CJournalIF::record(const std::string& op, const std::string& res,
-                                     const std::string& owner, long long ttl_ms) {
+                                     const std::string& owner, long long ttl_ms)
+{
     return call_("J", op + ";" + res + ";" + owner + ";" + std::to_string(ttl_ms));
 }
 
-CJournalIF::Reply CJournalIF::probe(const std::string& token) {
+CJournalIF::Reply CJournalIF::probe(const std::string& token)
+{
     Reply r = call_("PROBE", token);
-    if (r.st == Status::Ack && r.info != token) return {Status::Fail, "token mismatch: " + r.info};
+    if (r.st == J_ACK && r.info != token) {
+        return {J_FAIL, "token mismatch: " + r.info};
+    }
     return r;
 }
 
-void CJournalIF::stop() {
-    if (!proc_) return;
-    {
-        std::lock_guard<std::mutex> cl(call_mx_);
-        bool was_dead;
-        {
-            std::lock_guard<std::mutex> lk(q_mx_);
-            was_dead = dead_;
-        }
-        if (!was_dead) write_line_("END\n");
-        CloseHandle(wr_);
-        wr_ = nullptr;
+void CJournalIF::stop()
+{
+    if (!proc_) {
+        return;
     }
+    bool was_dead;
+    {
+        std::lock_guard<std::mutex> lk(q_mx_);
+        was_dead = dead_;
+    }
+    if (!was_dead) {
+        write_line_("END\n");
+    }
+    CloseHandle(wr_);
+    wr_ = nullptr;
 
     if (WaitForSingleObject(proc_, 3000) != WAIT_OBJECT_0) {
         CLog::write("journal_if", "-", "pid " + std::to_string(pid_), "STOP", "no exit after END, terminating");
@@ -183,7 +208,9 @@ void CJournalIF::stop() {
     GetExitCodeProcess(proc_, &code);
     CLog::write("journal_if", "-", "pid " + std::to_string(pid_), "STOP", "exit code " + std::to_string(code));
 
-    if (reader_th_.joinable()) reader_th_.join();
+    if (reader_th_.joinable()) {
+        reader_th_.join();
+    }
     CloseHandle(rd_);
     CloseHandle(proc_);
     rd_ = nullptr;

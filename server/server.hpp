@@ -23,7 +23,8 @@ struct ServerConfig {
 class CServer {
 public:
     using Clock = std::chrono::steady_clock;
-    static constexpr int MAX_CLIENTS = 16;
+
+    static const int MAX_CLIENTS = 16;
 
     explicit CServer(const ServerConfig& cfg);
     int run();           // blocks until request_stop()
@@ -31,10 +32,10 @@ public:
 
 private:
     struct Resource {
-        bool reserved = false;
+        bool reserved{false};
         std::string owner;
         Clock::time_point deadline;
-        bool stuck = false;  // EXPIRE was not journaled
+        bool stuck{false};  // EXPIRE was not journaled
     };
 
     void client_thread_(std::shared_ptr<CClientConn> c);
@@ -54,7 +55,7 @@ private:
     ServerConfig cfg_;
     CJournalIF journal_;
     std::atomic<bool> stop_{false};
-    std::atomic<SOCKET> listen_{INVALID_SOCKET};
+    std::atomic<SOCKET> listen_sock_{INVALID_SOCKET};
     std::atomic<int> active_{0};
 
     // resource state; check + journal + commit happen under this one lock
@@ -67,7 +68,6 @@ private:
     std::mutex cl_mx_;
     std::map<std::string, std::shared_ptr<CClientConn>> by_id_;
 
-    std::mutex w_mx_;
     std::vector<std::pair<std::shared_ptr<CClientConn>, std::thread>> workers_;
 };
 

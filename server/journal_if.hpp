@@ -13,16 +13,19 @@
 // One request at a time; replies are read by a separate reader thread.
 class CJournalIF {
 public:
-    enum class Status { Ack, Nak, Fail };
+    enum Status { J_ACK, J_NAK, J_FAIL };
     struct Reply {
         Status st;
         std::string info;  // token for PROBE, reason for NAK/Fail
     };
 
-    static constexpr int TIMEOUT_MS = 5000;
+    static const int TIMEOUT_MS = 5000;
 
     CJournalIF() = default;
-    ~CJournalIF() { stop(); }
+    ~CJournalIF()
+    {
+        stop();
+    }
     CJournalIF(const CJournalIF&) = delete;
     CJournalIF& operator=(const CJournalIF&) = delete;
 
@@ -30,8 +33,10 @@ public:
     int start(const std::wstring& cmdline);
     void stop();
 
-    DWORD pid() const { return pid_; }
-    bool alive();
+    DWORD pid() const
+    {
+        return pid_;
+    }
 
     Reply record(const std::string& op, const std::string& res, const std::string& owner, long long ttl_ms);
     Reply probe(const std::string& token);
