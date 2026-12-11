@@ -52,12 +52,49 @@ std::string describe(const std::string& code) {
     return "";
 }
 
+std::string formatOkText(const std::string& raw) {
+    const std::vector<std::string> f = split(raw, ';');
+    if (f.empty()) return raw;
+
+    if (f[0] == "RESERVED" && f.size() == 3) {
+        return f[1] + " is RESERVED for " + f[2] + " ms";
+    }
+    if (f[0] == "FREE" && f.size() == 2) {
+        return f[1] + " is now FREE (reservation cancelled)";
+    }
+    if (f.size() == 4 && (f[1] == "RESERVED" || f[1] == "FREE")) {
+        if (f[1] == "FREE") return f[0] + " is FREE";
+        return f[0] + " is RESERVED by " + f[2] + " (" + f[3] + " ms remaining)";
+    }
+    if (f.size() == 1 && raw.find(':') != std::string::npos) {
+        std::ostringstream out;
+        out << "Resources:";
+        for (const std::string& item : split(raw, ',')) {
+            const std::vector<std::string> p = split(item, ':');
+            if (p.size() == 4) {
+                out << "\n    " << p[0] << " -> " << p[1];
+                if (p[1] == "RESERVED") {
+                    out << " (owner: " << p[2] << ", " << p[3] << " ms left)";
+                }
+            }
+            else {
+                out << "\n    " << item;
+            }
+        }
+        return out.str();
+    }
+    if (raw == "HELLO") return "Session registered (HELLO)";
+    if (raw == "QUIT")  return "Session closed (QUIT)";
+
+    return raw;
+}
+
 void show(const Reply& r) {
     std::ostringstream out;
     out << std::fixed << std::setprecision(1);
     switch (r.status) {
     case Reply::Ok:
-        out << "OK  " << r.text << "   [" << r.rttMs << " ms]";
+        out << "OK  " << formatOkText(r.text) << "   [" << r.rttMs << " ms]";
         break;
     case Reply::Error: {
         out << "ERR " << r.text;
