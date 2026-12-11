@@ -79,9 +79,16 @@ int main() {
     std::cerr << "[journal] started, PID=" << pid << std::endl;
 
     // Файл результатів варіанта. Режим app — дописуємо в кінець, нічого не затираємо.
+    // Чи файл новий або порожній? Перевіряємо ДО відкриття на запис:
+    // у режимі app tellp() одразу після відкриття завжди 0, тому на ньому не можна покладатися.
+    bool is_new;
+    {
+        std::ifstream check("reservations.csv");
+        is_new = !check.good() || check.peek() == EOF;
+    }
     std::ofstream csv("reservations.csv", std::ios::app);
-    if (csv.is_open() && csv.tellp() == 0)
-        csv << "time;seq;op;resource;owner;ttl_ms\n";   // заголовок, якщо файл новий
+    if (csv.is_open() && is_new)
+        csv << "time;seq;op;resource;owner;ttl_ms\n";   // заголовок лише для нового файлу
     if (!csv.is_open())
         std::cerr << "[journal] ERROR: cannot open reservations.csv" << std::endl;
 
