@@ -91,3 +91,25 @@ Reserve Desk -- Конкурентне бронювання, строк дії �
 - **Запуск клієнтів:** `client.exe --port 50707 --id A` (аналогічно для `B`, `C`)
 - **Навантажувальний тест Т7:** `client.exe --port 50707 --bench <N>` (`N` = 1, 5, 10)
 - **Тайм-аути:** очікування відповіді від `JournalService` на сервері — до `5 с`; очікування відповіді `RES` на клієнті — до `10 с` (для коректного отримання `HELPER_ERROR` у тесті Т6).
+
+### 7. Протокол Server ↔ JournalService (два анонімні канали, stdin/stdout journal.exe)
+
+Сервер запускає journal.exe через CreatePipe + CreateProcessW.
+Кадр — рядок ASCII, завершення \n, до 512 байтів, роздільник ;
+
+Сервер → Journal:
+  J;<seq>;RESERVE;<res>;<owner>;<ttl_ms>
+  J;<seq>;CANCEL;<res>;<owner>;0
+  J;<seq>;EXPIRE;<res>;<owner>;0
+  PROBE;<seq>;<token>
+  END
+Journal → Сервер:
+  ACK;<seq>              — перехід записано у reservations.csv
+  ACK;<seq>;<token>      — відповідь на PROBE
+  NAK;<seq>;<причина>    — BAD_REQUEST | TOO_LONG | WRITE_FAILED
+
+<seq> — власний лічильник сервера (1, 2, 3...), спільний для всіх клієнтів.
+Сервер надсилає J лише для успішних переходів; помилки (CONFLICT тощо)
+у reservations.csv не потрапляють.
+NAK, тайм-аут 3 с або розрив каналу → клієнту ERR;HELPER_ERROR, стан не змінюється.
+Journal завершується після END або EOF на stdin.
