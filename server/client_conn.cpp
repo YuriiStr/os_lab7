@@ -1,4 +1,4 @@
-#include "client_if.hpp"
+#include "client_conn.hpp"
 
 CClientConn::ReadRes CClientConn::read_line(std::string& out) {
     for (;;) {

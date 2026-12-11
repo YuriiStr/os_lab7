@@ -22,4 +22,4 @@ if "%1"=="debug" (
 
 if not exist build mkdir build
 cl /nologo /std:c++17 /EHsc /W3 /utf-8 /D_CRT_SECURE_NO_WARNINGS %OPT% /Fo:build\ /Fe:build\server.exe ^
-   main.cpp server.cpp client_if.cpp journal_if.cpp util.cpp ws2_32.lib
+   main.cpp server.cpp client_conn.cpp journal_if.cpp util.cpp ws2_32.lib

@@ -122,8 +122,8 @@ void CServer::client_thread_(std::shared_ptr<CClientConn> c) {
 std::string CServer::handle_(const std::shared_ptr<CClientConn>& cp, const std::string& line, bool& quit) {
     CClientConn& c = *cp;
     auto f = split(line, ';');
-    long long rid = 0;
-    if (f.size() < 4 || f[0] != "REQ" || !parse_int(f[1], rid) || rid <= 0) {
+    unsigned long long rid = 0;
+    if (f.size() < 4 || f[0] != "REQ" || !parse_uint(f[1], rid) || rid == 0) {
         CLog::write("server", c.id, "-", line, "ERR BAD_REQUEST");
         return "RES;0;ERR;BAD_REQUEST";
     }
@@ -190,8 +190,8 @@ std::string CServer::op_probe_(const std::string& token, std::string& note) {
 
 std::string CServer::op_reserve_(const std::string& who, const std::string& res, const std::string& ttl_s,
                                  std::string& note) {
-    long long ttl = 0;
-    if (!parse_int(ttl_s, ttl) || ttl < 3000 || ttl > 30000) {
+    unsigned long long ttl = 0;
+    if (!parse_uint(ttl_s, ttl) || ttl < 3000 || ttl > 30000) {
         note = "ttl must be 3000..30000";
         return "ERR;BAD_REQUEST";
     }

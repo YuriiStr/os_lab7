@@ -1,7 +1,7 @@
 #ifndef SERVER_HPP_
 #define SERVER_HPP_
 
-#include "client_if.hpp"
+#include "client_conn.hpp"
 #include "journal_if.hpp"
 
 #include <atomic>

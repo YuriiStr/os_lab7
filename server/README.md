@@ -7,9 +7,6 @@ MSVC (finds VS environment itself via vswhere, if cl is not in PATH):
     build.bat           (release)
     build.bat debug     (with .pdb)
 
-VS Code: Ctrl+Shift+B - debug build; F5 - build and run under debugger
-(asks for journal command line; runs in external console so Ctrl+C works).
-
 or MinGW:
 
     g++ -std=c++17 -O2 -municode -o build/server.exe main.cpp server.cpp client_if.cpp journal_if.cpp util.cpp -lws2_32

@@ -25,8 +25,8 @@ static int app_main(const std::vector<std::string>& a) {
     for (size_t i = 1; i < a.size(); i++) {
         bool has_val = i + 1 < a.size();
         if (a[i] == "--port" && has_val) {
-            long long p = 0;
-            if (!parse_int(a[++i], p) || p <= 0 || p > 65535) {
+            unsigned long long p = 0;
+            if (!parse_uint(a[++i], p) || p == 0 || p > 65535) {
                 printf("bad port\n");
                 return 2;
             }

@@ -18,7 +18,7 @@ std::string to_utf8(const wchar_t* w, int len = -1);
 std::string win_error_text(int code);
 
 std::vector<std::string> split(const std::string& s, char sep);
-bool parse_int(const std::string& s, long long& out);
+bool parse_uint(const std::string& s, unsigned long long& out);
 std::string now_str();
 
 // General operation log: time;pid;role;client_id;ref;op;result

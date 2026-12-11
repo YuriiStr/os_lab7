@@ -49,18 +49,14 @@ std::vector<std::string> split(const std::string& s, char sep) {
     }
 }
 
-bool parse_int(const std::string& s, long long& out) {
+bool parse_uint(const std::string& s, unsigned long long& out) {
     if (s.empty() || s.size() > 18) return false;
-    long long v = 0;
-    size_t i = 0;
-    bool neg = false;
-    if (s[0] == '-') { neg = true; i = 1; }
-    if (i == s.size()) return false;
-    for (; i < s.size(); i++) {
-        if (s[i] < '0' || s[i] > '9') return false;
-        v = v * 10 + (s[i] - '0');
+    unsigned long long v = 0;
+    for (char c : s) {
+        if (c < '0' || c > '9') return false;
+        v = v * 10 + (c - '0');
     }
-    out = neg ? -v : v;
+    out = v;
     return true;
 }
 
