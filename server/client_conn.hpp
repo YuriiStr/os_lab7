@@ -1,5 +1,5 @@
-#ifndef CLIENT_CONN_HPP
-#define CLIENT_CONN_HPP
+#ifndef CLIENT_CONN_HPP_
+#define CLIENT_CONN_HPP_
 
 #include "util.hpp"
 
@@ -41,4 +41,4 @@ private:
     std::mutex wmx_;
 };
 
-#endif // CLIENT_CONN_HPP
+#endif // CLIENT_CONN_HPP_

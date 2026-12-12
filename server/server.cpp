@@ -1,11 +1,37 @@
 #include "server.hpp"
 
 #include <ws2tcpip.h>
+#include <psapi.h>
+
+#include <iostream>
 
 CServer::CServer(const ServerConfig& cfg) : cfg_(cfg)
 {
     for (const char* n : {"S1", "S2", "S3"}) {
         res_[n] = Resource{};
+    }
+}
+
+// Enter in server console -> log CPU time and Working Set (for T7)
+static void console_thread()
+{
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        FILETIME cr, ex, kt, ut;
+        PROCESS_MEMORY_COUNTERS pmc{};
+        if (!GetProcessTimes(GetCurrentProcess(), &cr, &ex, &kt, &ut) ||
+            !GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
+            CLog::write_srv("STATS", "FAIL " + win_error_text(GetLastError()));
+            continue;
+        }
+        ULARGE_INTEGER k, u;
+        k.LowPart = kt.dwLowDateTime;
+        k.HighPart = kt.dwHighDateTime;
+        u.LowPart = ut.dwLowDateTime;
+        u.HighPart = ut.dwHighDateTime;
+        unsigned long long cpu_ms = (k.QuadPart + u.QuadPart) / 10000;  // 100 ns units
+        CLog::write_srv("STATS", "cpu_ms=" + std::to_string(cpu_ms) +
+                                 " ws_kb=" + std::to_string(pmc.WorkingSetSize / 1024));
     }
 }
 
@@ -28,8 +54,7 @@ int CServer::run()
         CLog::write_srv("START_JOURNAL", "FAIL " + win_error_text(e));
         return 1;
     }
-    CLog::write("server", "-", "pid " + std::to_string(GetCurrentProcessId()), "START",
-                "journal pid " + std::to_string(journal_.pid()));
+    CLog::write_srv("START", "journal pid " + std::to_string(journal_.pid()));
 
     SOCKET listen_sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (listen_sock == INVALID_SOCKET) {
@@ -54,6 +79,7 @@ int CServer::run()
     CLog::write_srv("LISTEN", "127.0.0.1:" + std::to_string(cfg_.port));
 
     exp_th_ = std::thread(&CServer::expiry_thread_, this);
+    std::thread(console_thread).detach();  // blocks in getline, not joined
 
     while (!stop_) {
         SOCKET cs = accept(listen_sock, nullptr, nullptr);
@@ -216,7 +242,7 @@ std::string CServer::op_hello_(const std::shared_ptr<CClientConn>& cp, const std
 std::string CServer::op_probe_(const std::string& token, std::string& note)
 {
     auto r = journal_.probe(token);
-    if (r.st == CJournalIF::J_ACK) {
+    if (r.st == CJournalConn::J_ACK) {
         return "OK;" + token;
     }
     note = r.info;
@@ -245,7 +271,7 @@ std::string CServer::op_reserve_(const std::string& who, const std::string& res,
     }
 
     auto jr = journal_.record("RESERVE", res, who, ttl);
-    if (jr.st != CJournalIF::J_ACK) {
+    if (jr.st != CJournalConn::J_ACK) {
         note = "journal: " + jr.info;
         return "ERR;HELPER_ERROR";
     }
@@ -273,7 +299,7 @@ std::string CServer::op_cancel_(const std::string& who, const std::string& res, 
     }
 
     auto jr = journal_.record("CANCEL", res, who, 0);
-    if (jr.st != CJournalIF::J_ACK) {
+    if (jr.st != CJournalConn::J_ACK) {
         note = "journal: " + jr.info;
         return "ERR;HELPER_ERROR";
     }
@@ -320,15 +346,19 @@ std::string CServer::op_list_()
 
 void CServer::broadcast_(const std::string& line)
 {
-    std::vector<std::shared_ptr<CClientConn>> cs;
+    std::vector<std::pair<std::string, std::shared_ptr<CClientConn>>> cs;
     {
         std::lock_guard<std::mutex> lk(cl_mx_);
         for (auto& kv : by_id_) {
-            cs.push_back(kv.second);
+            cs.push_back(kv);
         }
     }
     for (auto& c : cs) {
-        c->send_line(line);
+        if (!c.second->send_line(line)) {
+            // client thread will see the closed socket and clean up
+            CLog::write("server", c.first, "-", "SEND " + line, "FAIL " + win_error_text(WSAGetLastError()));
+            c.second->shutdown_both();
+        }
     }
 }
 
@@ -352,7 +382,7 @@ void CServer::expiry_thread_()
                 continue;
             }
             auto jr = journal_.record("EXPIRE", kv.first, r.owner, 0);
-            if (jr.st == CJournalIF::J_ACK) {
+            if (jr.st == CJournalConn::J_ACK) {
                 CLog::write("server", r.owner, "EXPIRED", "EXPIRE " + kv.first, "OK");
                 fired.push_back({kv.first, r.owner});
                 r = Resource{};

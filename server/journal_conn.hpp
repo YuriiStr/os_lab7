@@ -1,5 +1,5 @@
-#ifndef JOURNAL_IF_HPP
-#define JOURNAL_IF_HPP
+#ifndef JOURNAL_CONN_HPP_
+#define JOURNAL_CONN_HPP_
 
 #include "util.hpp"
 
@@ -11,7 +11,7 @@
 
 // Talks to JournalService over two anonymous pipes (child's stdin/stdout).
 // One request at a time; replies are read by a separate reader thread.
-class CJournalIF {
+class CJournalConn {
 public:
     enum Status { J_ACK, J_NAK, J_FAIL };
     struct Reply {
@@ -21,13 +21,13 @@ public:
 
     static const int TIMEOUT_MS = 5000;
 
-    CJournalIF() = default;
-    ~CJournalIF()
+    CJournalConn() = default;
+    ~CJournalConn()
     {
         stop();
     }
-    CJournalIF(const CJournalIF&) = delete;
-    CJournalIF& operator=(const CJournalIF&) = delete;
+    CJournalConn(const CJournalConn&) = delete;
+    CJournalConn& operator=(const CJournalConn&) = delete;
 
     // Returns 0 or win32 error code.
     int start(const std::wstring& cmdline);
@@ -61,4 +61,4 @@ private:
     bool dead_ = false;
 };
 
-#endif // JOURNAL_IF_HPP
+#endif // JOURNAL_CONN_HPP_

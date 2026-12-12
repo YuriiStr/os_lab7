@@ -2,7 +2,7 @@
 #define SERVER_HPP_
 
 #include "client_conn.hpp"
-#include "journal_if.hpp"
+#include "journal_conn.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -53,10 +53,11 @@ private:
     void broadcast_(const std::string& line);
 
     ServerConfig cfg_;
-    CJournalIF journal_;
     std::atomic<bool> stop_{false};
     std::atomic<SOCKET> listen_sock_{INVALID_SOCKET};
     std::atomic<int> active_{0};
+
+    CJournalConn journal_;
 
     // resource state; check + journal + commit happen under this one lock
     std::mutex st_mx_;
@@ -65,9 +66,9 @@ private:
     bool exp_stop_ = false;
     std::thread exp_th_;
 
+    // client connection
     std::mutex cl_mx_;
     std::map<std::string, std::shared_ptr<CClientConn>> by_id_;
-
     std::vector<std::pair<std::shared_ptr<CClientConn>, std::thread>> workers_;
 };
 

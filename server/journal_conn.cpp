@@ -1,8 +1,8 @@
-#include "journal_if.hpp"
+#include "journal_conn.hpp"
 
 #include <chrono>
 
-int CJournalIF::start(const std::wstring& cmdline)
+int CJournalConn::start(const std::wstring& cmdline)
 {
     SECURITY_ATTRIBUTES sa{};
     sa.nLength = sizeof(sa);
@@ -19,8 +19,15 @@ int CJournalIF::start(const std::wstring& cmdline)
         CloseHandle(parent_out);
         return e;
     }
-    SetHandleInformation(parent_in, HANDLE_FLAG_INHERIT, 0);
-    SetHandleInformation(parent_out, HANDLE_FLAG_INHERIT, 0);
+    if (!SetHandleInformation(parent_in, HANDLE_FLAG_INHERIT, 0) ||
+        !SetHandleInformation(parent_out, HANDLE_FLAG_INHERIT, 0)) {
+        int e = GetLastError();
+        CloseHandle(child_in);
+        CloseHandle(parent_out);
+        CloseHandle(parent_in);
+        CloseHandle(child_out);
+        return e;
+    }
 
     // child's stderr -> our stderr (needs an inheritable copy)
     HANDLE err = nullptr;
@@ -59,11 +66,11 @@ int CJournalIF::start(const std::wstring& cmdline)
     pid_ = pi.dwProcessId;
     wr_ = parent_out;
     rd_ = parent_in;
-    reader_th_ = std::thread(&CJournalIF::reader_, this);
+    reader_th_ = std::thread(&CJournalConn::reader_, this);
     return 0;
 }
 
-void CJournalIF::reader_()
+void CJournalConn::reader_()
 {
     char buf[512];
     std::string acc;
@@ -102,10 +109,10 @@ void CJournalIF::reader_()
         dead_ = true;
         q_cv_.notify_all();
     }
-    CLog::write("journal_if", "-", "pid " + std::to_string(pid_), "READ", "journal channel closed: " + why);
+    CLog::write("journal_conn", "-", "pid " + std::to_string(pid_), "READ", "journal channel closed: " + why);
 }
 
-bool CJournalIF::write_line_(const std::string& line)
+bool CJournalConn::write_line_(const std::string& line)
 {
     const char* p = line.data();
     size_t left = line.size();
@@ -121,7 +128,7 @@ bool CJournalIF::write_line_(const std::string& line)
 }
 
 
-CJournalIF::Reply CJournalIF::call_(const std::string& kind, const std::string& rest)
+CJournalConn::Reply CJournalConn::call_(const std::string& kind, const std::string& rest)
 {
     std::lock_guard<std::mutex> cl(call_mx_);
     {
@@ -155,7 +162,7 @@ CJournalIF::Reply CJournalIF::call_(const std::string& kind, const std::string& 
                     return {J_NAK, info.empty() ? "NAK" : info};
                 }
             }
-            CLog::write("journal_if", "-", seq, "READ", "unexpected reply ignored: " + line);
+            CLog::write("journal_conn", "-", seq, "READ", "unexpected reply ignored: " + line);
         }
         if (dead_) {
             return {J_FAIL, "journal closed"};
@@ -168,13 +175,13 @@ CJournalIF::Reply CJournalIF::call_(const std::string& kind, const std::string& 
     }
 }
 
-CJournalIF::Reply CJournalIF::record(const std::string& op, const std::string& res,
+CJournalConn::Reply CJournalConn::record(const std::string& op, const std::string& res,
                                      const std::string& owner, long long ttl_ms)
 {
     return call_("J", op + ";" + res + ";" + owner + ";" + std::to_string(ttl_ms));
 }
 
-CJournalIF::Reply CJournalIF::probe(const std::string& token)
+CJournalConn::Reply CJournalConn::probe(const std::string& token)
 {
     Reply r = call_("PROBE", token);
     if (r.st == J_ACK && r.info != token) {
@@ -183,7 +190,7 @@ CJournalIF::Reply CJournalIF::probe(const std::string& token)
     return r;
 }
 
-void CJournalIF::stop()
+void CJournalConn::stop()
 {
     if (!proc_) {
         return;
@@ -200,13 +207,13 @@ void CJournalIF::stop()
     wr_ = nullptr;
 
     if (WaitForSingleObject(proc_, 3000) != WAIT_OBJECT_0) {
-        CLog::write("journal_if", "-", "pid " + std::to_string(pid_), "STOP", "no exit after END, terminating");
+        CLog::write("journal_conn", "-", "pid " + std::to_string(pid_), "STOP", "no exit after END, terminating");
         TerminateProcess(proc_, 1);
         WaitForSingleObject(proc_, 2000);
     }
     DWORD code = 0;
     GetExitCodeProcess(proc_, &code);
-    CLog::write("journal_if", "-", "pid " + std::to_string(pid_), "STOP", "exit code " + std::to_string(code));
+    CLog::write("journal_conn", "-", "pid " + std::to_string(pid_), "STOP", "exit code " + std::to_string(code));
 
     if (reader_th_.joinable()) {
         reader_th_.join();
